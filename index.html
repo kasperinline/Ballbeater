@@ -1,3 +1,8 @@
+Jeg har rykket hele start-menuen længere væk fra synsfeltet (til `z = -1.80` / `-1.90`), givet god luft både vandret og lodret mellem skiltene, men beholdt den tætte opsætning på selve volumenkontrollerne (`- | Musik | +` og `- | Lyd | +`). Samtidig er rækkevidden i menuen forlænget lidt langs sværdet/laseren, så du stadig nemt kan ramme alle skilte på den nye afstand.
+
+Her er hele den opdaterede `index.html`, klar til GitHub:
+
+```html
 <!DOCTYPE html>
 <html lang="da">
 <head>
@@ -429,7 +434,7 @@
         const swordObj = this.swordEl.object3D;
         swordObj.updateWorldMatrix(true, false);
         this.vA.set(0, 0.15, 0);
-        this.vB.set(0, 1.45, 0);
+        this.vB.set(0, this.state === 'menu' ? 2.6 : 1.45, 0);
         swordObj.localToWorld(this.vA);
         swordObj.localToWorld(this.vB);
         this.vAB.subVectors(this.vB, this.vA);
@@ -441,32 +446,32 @@
         if (this.volCooldown > 0) this.volCooldown -= dt;
 
         if (this.state === 'menu' && this.menuCooldown <= 0) {
-          if (this.hitBox(-0.42, 1.56, -1.25, 0.35, 0.18, 0.07)) {
-            this.spawnBurst(new THREE.Vector3(-0.42, 1.56, -1.25), '#43A047', 0.25);
+          if (this.hitBox(-0.60, 1.66, -1.80, 0.36, 0.18, 0.08)) {
+            this.spawnBurst(new THREE.Vector3(-0.60, 1.66, -1.80), '#43A047', 0.25);
             this.pulseHaptics();
             this.playSfx('hit');
             this.startGame();
-          } else if (this.helpCooldown <= 0 && this.hitBox(0.42, 1.56, -1.25, 0.32, 0.18, 0.07)) {
+          } else if (this.helpCooldown <= 0 && this.hitBox(0.60, 1.66, -1.80, 0.33, 0.18, 0.08)) {
             this.helpCooldown = 0.6;
-            this.spawnBurst(new THREE.Vector3(0.42, 1.56, -1.25), '#1E88E5', 0.22);
+            this.spawnBurst(new THREE.Vector3(0.60, 1.66, -1.80), '#1E88E5', 0.22);
             this.pulseHaptics();
             this.playSfx('hit');
             this.helpPanelEl.setAttribute('visible', !this.helpPanelEl.getAttribute('visible'));
-          } else if (this.mp3Cooldown <= 0 && this.hitBox(0, 1.22, -1.25, 0.47, 0.15, 0.07)) {
+          } else if (this.mp3Cooldown <= 0 && this.hitBox(0, 1.18, -1.80, 0.49, 0.15, 0.08)) {
             this.mp3Cooldown = 1.0;
-            this.spawnBurst(new THREE.Vector3(0, 1.22, -1.25), '#8E24AA', 0.20);
+            this.spawnBurst(new THREE.Vector3(0, 1.18, -1.80), '#8E24AA', 0.20);
             this.pulseHaptics();
             this.playSfx('hit');
             this.mp3InputEl.click();
           } else if (this.volCooldown <= 0) {
-            if (this.hitBox(-0.74, 0.90, -1.25, 0.12, 0.13, 0.07)) {
-              this.adjustVol('music', -0.1, new THREE.Vector3(-0.74, 0.90, -1.25));
-            } else if (this.hitBox(-0.16, 0.90, -1.25, 0.12, 0.13, 0.07)) {
-              this.adjustVol('music', 0.1, new THREE.Vector3(-0.16, 0.90, -1.25));
-            } else if (this.hitBox(0.16, 0.90, -1.25, 0.12, 0.13, 0.07)) {
-              this.adjustVol('sfx', -0.1, new THREE.Vector3(0.16, 0.90, -1.25));
-            } else if (this.hitBox(0.74, 0.90, -1.25, 0.12, 0.13, 0.07)) {
-              this.adjustVol('sfx', 0.1, new THREE.Vector3(0.74, 0.90, -1.25));
+            if (this.hitBox(-0.81, 0.72, -1.80, 0.12, 0.13, 0.08)) {
+              this.adjustVol('music', -0.1, new THREE.Vector3(-0.81, 0.72, -1.80));
+            } else if (this.hitBox(-0.23, 0.72, -1.80, 0.12, 0.13, 0.08)) {
+              this.adjustVol('music', 0.1, new THREE.Vector3(-0.23, 0.72, -1.80));
+            } else if (this.hitBox(0.23, 0.72, -1.80, 0.12, 0.13, 0.08)) {
+              this.adjustVol('sfx', -0.1, new THREE.Vector3(0.23, 0.72, -1.80));
+            } else if (this.hitBox(0.81, 0.72, -1.80, 0.12, 0.13, 0.08)) {
+              this.adjustVol('sfx', 0.1, new THREE.Vector3(0.81, 0.72, -1.80));
             }
           }
         }
@@ -613,20 +618,20 @@
 
     <!-- Start-menu og 3D-skilte -->
     <a-entity id="menu">
-      <a-entity id="sign-info" position="0 1.96 -1.35" canvas-sign="w: 1.55; h: 0.24; d: 0.05; bg: #1A237E; size: 32; text: Hug i skiltene for at starte eller få hjælp"></a-entity>
-      <a-entity id="sign-start" position="-0.42 1.56 -1.25" canvas-sign="w: 0.62; h: 0.28; d: 0.06; bg: #2E7D32; size: 32; text: Start|Highscore: 0"></a-entity>
-      <a-entity id="sign-help" position="0.42 1.56 -1.25" canvas-sign="w: 0.56; h: 0.28; d: 0.06; bg: #1565C0; size: 50; text: Hjælp"></a-entity>
-      <a-entity id="sign-mp3" position="0 1.22 -1.25" canvas-sign="w: 0.86; h: 0.22; d: 0.06; bg: #6A1B9A; size: 32; text: Vælg MP3-musik"></a-entity>
+      <a-entity id="sign-info" position="0 2.22 -1.90" canvas-sign="w: 1.70; h: 0.26; d: 0.05; bg: #1A237E; size: 32; text: Hug i skiltene for at starte eller få hjælp"></a-entity>
+      <a-entity id="sign-start" position="-0.60 1.66 -1.80" canvas-sign="w: 0.64; h: 0.28; d: 0.06; bg: #2E7D32; size: 32; text: Start|Highscore: 0"></a-entity>
+      <a-entity id="sign-help" position="0.60 1.66 -1.80" canvas-sign="w: 0.58; h: 0.28; d: 0.06; bg: #1565C0; size: 50; text: Hjælp"></a-entity>
+      <a-entity id="sign-mp3" position="0 1.18 -1.80" canvas-sign="w: 0.90; h: 0.22; d: 0.06; bg: #6A1B9A; size: 32; text: Vælg MP3-musik"></a-entity>
 
-      <a-entity id="sign-mus-minus" position="-0.74 0.90 -1.25" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #4A148C; size: 54; text: -"></a-entity>
-      <a-entity id="sign-mus-lbl" position="-0.45 0.90 -1.25" canvas-sign="w: 0.36; h: 0.18; d: 0.05; bg: #37474F; size: 28; text: Musik|50 %"></a-entity>
-      <a-entity id="sign-mus-plus" position="-0.16 0.90 -1.25" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #4A148C; size: 54; text: +"></a-entity>
+      <a-entity id="sign-mus-minus" position="-0.81 0.72 -1.80" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #4A148C; size: 54; text: -"></a-entity>
+      <a-entity id="sign-mus-lbl" position="-0.52 0.72 -1.80" canvas-sign="w: 0.36; h: 0.18; d: 0.05; bg: #37474F; size: 28; text: Musik|50 %"></a-entity>
+      <a-entity id="sign-mus-plus" position="-0.23 0.72 -1.80" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #4A148C; size: 54; text: +"></a-entity>
 
-      <a-entity id="sign-sfx-minus" position="0.16 0.90 -1.25" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #00695C; size: 54; text: -"></a-entity>
-      <a-entity id="sign-sfx-lbl" position="0.45 0.90 -1.25" canvas-sign="w: 0.36; h: 0.18; d: 0.05; bg: #37474F; size: 28; text: Lyd|50 %"></a-entity>
-      <a-entity id="sign-sfx-plus" position="0.74 0.90 -1.25" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #00695C; size: 54; text: +"></a-entity>
+      <a-entity id="sign-sfx-minus" position="0.23 0.72 -1.80" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #00695C; size: 54; text: -"></a-entity>
+      <a-entity id="sign-sfx-lbl" position="0.52 0.72 -1.80" canvas-sign="w: 0.36; h: 0.18; d: 0.05; bg: #37474F; size: 28; text: Lyd|50 %"></a-entity>
+      <a-entity id="sign-sfx-plus" position="0.81 0.72 -1.80" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #00695C; size: 54; text: +"></a-entity>
 
-      <a-entity id="help-panel" position="0 2.40 -1.35" visible="false" canvas-sign="w: 1.55; h: 0.54; d: 0.05; bg: #263238; size: 28; text: Spilleregler:|Hug bolde med lyssværdet – mis en bold = -1 liv|Små bolde: 30 pt | Mellem: 20 pt | Store: 10 pt|Tag gul Pacman-bold for +1 ekstraliv (maks 5)"></a-entity>
+      <a-entity id="help-panel" position="0 2.75 -1.90" visible="false" canvas-sign="w: 1.75; h: 0.58; d: 0.05; bg: #263238; size: 28; text: Spilleregler:|Hug bolde med lyssværdet – mis en bold = -1 liv|Små bolde: 30 pt | Mellem: 20 pt | Store: 10 pt|Tag gul Pacman-bold for +1 ekstraliv (maks 5)"></a-entity>
     </a-entity>
 
     <!-- Spiller, HUD og controller -->
@@ -661,3 +666,4 @@
   </a-scene>
 </body>
 </html>
+```
