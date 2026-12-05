@@ -6,6 +6,175 @@
   <title>WebXR Sword Game - Pico G3</title>
   <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
   <script>
+    AFRAME.registerComponent('sky-life', {
+      init: function () {
+        const root = this.el.object3D;
+
+        // 1. Himmel-gradient
+        const skyC = document.createElement('canvas');
+        skyC.width = 4;
+        skyC.height = 256;
+        const sctx = skyC.getContext('2d');
+        const grad = sctx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0.00, '#1976D2');
+        grad.addColorStop(0.28, '#42A5F5');
+        grad.addColorStop(0.45, '#81D4FA');
+        grad.addColorStop(0.50, '#E1F5FE');
+        grad.addColorStop(0.58, '#B3E5FC');
+        grad.addColorStop(1.00, '#81C784');
+        sctx.fillStyle = grad;
+        sctx.fillRect(0, 0, 4, 256);
+        const skyTex = new THREE.CanvasTexture(skyC);
+        skyTex.colorSpace = THREE.SRGBColorSpace;
+        const skyDome = new THREE.Mesh(
+          new THREE.SphereGeometry(140, 24, 16),
+          new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false })
+        );
+        root.add(skyDome);
+
+        // 2. Drivende 3D-skyer
+        this.clouds = [];
+        const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
+        const cloudMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 1, metalness: 0 });
+        for (let i = 0; i < 14; i++) {
+          const g = new THREE.Group();
+          const puffs = 4 + Math.floor(Math.random() * 3);
+          for (let j = 0; j < puffs; j++) {
+            const m = new THREE.Mesh(cloudGeo, cloudMat);
+            const rx = (j - (puffs - 1) / 2) * 1.9 + (Math.random() - 0.5) * 0.6;
+            const ry = (Math.random() - 0.3) * 0.7;
+            const rz = (Math.random() - 0.5) * 1.2;
+            const s = 1.6 + Math.random() * 1.3;
+            m.position.set(rx, ry, rz);
+            m.scale.set(s * 1.35, s * 0.78, s);
+            g.add(m);
+          }
+          const angle = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+          const radius = 48 + Math.random() * 26;
+          const y = 14 + Math.random() * 13;
+          const spd = 0.008 + Math.random() * 0.010;
+          g.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+          g.rotation.y = -angle;
+          root.add(g);
+          this.clouds.push({ mesh: g, angle, radius, y, spd });
+        }
+
+        // 3. Fugleflokke med baskende vinger
+        this.birds = [];
+        const wingLGeo = new THREE.BoxGeometry(0.44, 0.025, 0.14);
+        wingLGeo.translate(-0.22, 0, 0);
+        const wingRGeo = new THREE.BoxGeometry(0.44, 0.025, 0.14);
+        wingRGeo.translate(0.22, 0, 0);
+        const birdMat = new THREE.MeshBasicMaterial({ color: '#263238' });
+        const flocks = [
+          { baseA: 0.4, baseR: 28, baseY: 14, dir: 1, spd: 0.11 },
+          { baseA: 3.5, baseR: 36, baseY: 18, dir: -1, spd: 0.09 }
+        ];
+        flocks.forEach(f => {
+          for (let k = 0; k < 4; k++) {
+            const g = new THREE.Group();
+            const wingL = new THREE.Mesh(wingLGeo, birdMat);
+            const wingR = new THREE.Mesh(wingRGeo, birdMat);
+            g.add(wingL, wingR);
+            const scale = 0.9 + Math.random() * 0.35;
+            g.scale.setScalar(scale);
+            root.add(g);
+            this.birds.push({
+              mesh: g, wingL, wingR,
+              angle: f.baseA - k * 0.09 * f.dir,
+              radius: f.baseR + (k % 2 === 0 ? -1.4 : 1.4) * k * 0.5,
+              y: f.baseY + (Math.random() - 0.5) * 1.4,
+              spd: f.spd * f.dir,
+              flapSpd: 6.5 + Math.random() * 2.0,
+              phase: Math.random() * Math.PI * 2
+            });
+          }
+        });
+
+        // 4. Farverige varmluftballoner i horisonten
+        this.balloons = [];
+        const makeBalloon = (palette, angle, radius, baseY, spd) => {
+          const bc = document.createElement('canvas');
+          bc.width = 128;
+          bc.height = 64;
+          const bctx = bc.getContext('2d');
+          const sw = bc.width / palette.length;
+          palette.forEach((col, idx) => {
+            bctx.fillStyle = col;
+            bctx.fillRect(idx * sw, 0, sw + 1, 64);
+          });
+          const bTex = new THREE.CanvasTexture(bc);
+          bTex.colorSpace = THREE.SRGBColorSpace;
+
+          const g = new THREE.Group();
+          const bulb = new THREE.Mesh(
+            new THREE.SphereGeometry(2.6, 16, 12),
+            new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.65 })
+          );
+          bulb.scale.set(1, 1.18, 1);
+          const neck = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.15, 0.55, 1.3, 12),
+            new THREE.MeshStandardMaterial({ color: palette[0], roughness: 0.7 })
+          );
+          neck.position.y = -2.85;
+          const basket = new THREE.Mesh(
+            new THREE.BoxGeometry(1.1, 0.9, 1.1),
+            new THREE.MeshStandardMaterial({ color: '#8D6E63', roughness: 0.9 })
+          );
+          basket.position.y = -4.65;
+          const ropeGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.15, 5);
+          const ropeMat = new THREE.MeshBasicMaterial({ color: '#4E342E' });
+          [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]].forEach(([rx, rz]) => {
+            const rope = new THREE.Mesh(ropeGeo, ropeMat);
+            rope.position.set(rx, -3.85, rz);
+            g.add(rope);
+          });
+          g.add(bulb, neck, basket);
+          root.add(g);
+          this.balloons.push({ mesh: g, angle, radius, baseY, spd, phase: Math.random() * Math.PI * 2 });
+        };
+
+        makeBalloon(['#E53935', '#FDD835', '#1E88E5', '#FFFFFF', '#E53935', '#FDD835', '#1E88E5', '#FFFFFF'], -0.65, 58, 16, 0.012);
+        makeBalloon(['#FB8C00', '#8E24AA', '#00ACC1', '#FFF176', '#FB8C00', '#8E24AA', '#00ACC1', '#FFF176'], 2.45, 66, 20, -0.009);
+      },
+
+      tick: function (time, delta) {
+        const dt = Math.min(delta / 1000, 0.05);
+        if (dt <= 0) return;
+        const t = time * 0.001;
+
+        for (let i = 0; i < this.clouds.length; i++) {
+          const c = this.clouds[i];
+          c.angle += c.spd * dt;
+          c.mesh.position.set(Math.cos(c.angle) * c.radius, c.y, Math.sin(c.angle) * c.radius);
+          c.mesh.rotation.y = -c.angle;
+        }
+
+        for (let i = 0; i < this.birds.length; i++) {
+          const b = this.birds[i];
+          b.angle += b.spd * dt;
+          const x = Math.cos(b.angle) * b.radius;
+          const z = Math.sin(b.angle) * b.radius;
+          const y = b.y + Math.sin(t * 1.4 + b.phase) * 0.45;
+          b.mesh.position.set(x, y, z);
+          const vx = -Math.sin(b.angle) * b.spd;
+          const vz = Math.cos(b.angle) * b.spd;
+          b.mesh.rotation.y = Math.atan2(vx, vz);
+          const flap = Math.sin(t * b.flapSpd + b.phase) * 0.55;
+          b.wingL.rotation.z = -flap;
+          b.wingR.rotation.z = flap;
+        }
+
+        for (let i = 0; i < this.balloons.length; i++) {
+          const bl = this.balloons[i];
+          bl.angle += bl.spd * dt;
+          const y = bl.baseY + Math.sin(t * 0.55 + bl.phase) * 1.25;
+          bl.mesh.position.set(Math.cos(bl.angle) * bl.radius, y, Math.sin(bl.angle) * bl.radius);
+          bl.mesh.rotation.y += 0.08 * dt;
+        }
+      }
+    });
+
     AFRAME.registerComponent('canvas-sign', {
       schema: {
         w: { default: 0.6 },
@@ -602,8 +771,8 @@
 <body>
   <input id="mp3-input" type="file" accept="audio/*" multiple style="display:none">
   <a-scene pico-sword-game renderer="antialias: true" vr-mode-ui="enabled: true">
-    <!-- Himmel og sol -->
-    <a-sky color="#6EC6FF"></a-sky>
+    <!-- Himmel med gradient, skyer, fugle, luftballoner og sol -->
+    <a-entity sky-life></a-entity>
     <a-sphere position="18 28 -45" radius="4.5" material="shader: flat; color: #FFF176"></a-sphere>
     <a-sphere position="18 28 -45" radius="6.5" material="shader: flat; color: #FFEE58; opacity: 0.25; transparent: true"></a-sphere>
 
