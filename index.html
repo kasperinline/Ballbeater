@@ -473,6 +473,7 @@
         this.menuCooldown = 0;
         this.helpCooldown = 0;
         this.volCooldown = 0;
+        this.hitFlash = 0;
 
         this.highscore = parseInt(localStorage.getItem('picoSwordHighscore') || '0', 10) || 0;
         this.musicVol = 0.5;
@@ -497,6 +498,7 @@
         this.swordEl = document.getElementById('sword');
         this.menuEl = document.getElementById('menu');
         this.hudEl = document.getElementById('hud');
+        this.hitFlashEl = document.getElementById('hit-flash');
         this.infoEl = document.getElementById('sign-info');
         this.startEl = document.getElementById('sign-start');
         this.musLblEl = document.getElementById('sign-mus-lbl');
@@ -506,6 +508,30 @@
         this.hudScoreEl = document.getElementById('hud-score');
         this.hudLevelEl = document.getElementById('hud-level');
         this.hudLivesEl = document.getElementById('hud-lives');
+
+        // Rød ramt-vignette langs kanten af synsfeltet
+        const fc = document.createElement('canvas');
+        fc.width = 256;
+        fc.height = 256;
+        const fctx = fc.getContext('2d');
+        const fg = fctx.createRadialGradient(128, 128, 52, 128, 128, 140);
+        fg.addColorStop(0.00, 'rgba(255, 0, 0, 0)');
+        fg.addColorStop(0.55, 'rgba(220, 0, 0, 0.25)');
+        fg.addColorStop(1.00, 'rgba(210, 0, 0, 0.90)');
+        fctx.fillStyle = fg;
+        fctx.fillRect(0, 0, 256, 256);
+        const flashTex = new THREE.CanvasTexture(fc);
+        flashTex.colorSpace = THREE.SRGBColorSpace;
+        this.hitFlashMat = new THREE.MeshBasicMaterial({
+          map: flashTex,
+          transparent: true,
+          opacity: 0,
+          depthTest: false,
+          depthWrite: false
+        });
+        const flashMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), this.hitFlashMat);
+        flashMesh.renderOrder = 999;
+        this.hitFlashEl.setObject3D('mesh', flashMesh);
 
         this.startEl.setAttribute('canvas-sign', 'text', 'Start|Highscore: ' + this.highscore);
         this.loadGithubMusic();
@@ -585,6 +611,8 @@
         this.nextPacmanTime = 60 + Math.random() * 180;
         this.spawnTimer = 0;
         this.nextSpawn = 0.8;
+        this.hitFlash = 0;
+        this.hitFlashEl.setAttribute('visible', false);
         this.state = 'playing';
         this.updateHud();
         this.menuEl.setAttribute('visible', false);
@@ -699,12 +727,17 @@
         this.bursts.push({ shards, mat, age: 0, life: 0.55, baseScale });
       },
 
-      pulseHaptics: function () {
+      pulseHaptics: function (strength, duration) {
+        const s = strength === undefined ? 0.6 : strength;
+        const d = duration === undefined ? 50 : duration;
         try {
           const tc = this.ctrlEl.components['tracked-controls-webxr'];
           const gp = tc && tc.controller && tc.controller.gamepad;
-          if (gp && gp.hapticActuators && gp.hapticActuators[0]) {
-            gp.hapticActuators[0].pulse(0.6, 50);
+          if (!gp) return;
+          if (gp.hapticActuators && gp.hapticActuators[0]) {
+            gp.hapticActuators[0].pulse(s, d);
+          } else if (gp.vibrationActuator && gp.vibrationActuator.playEffect) {
+            gp.vibrationActuator.playEffect('dual-rumble', { duration: d, strongMagnitude: s, weakMagnitude: s });
           }
         } catch (e) {}
       },
@@ -820,6 +853,12 @@
       tick: function (time, delta) {
         const dt = Math.min(delta / 1000, 0.05);
         if (dt <= 0) return;
+
+        if (this.hitFlash > 0) {
+          this.hitFlash = Math.max(0, this.hitFlash - dt * 2.2);
+          this.hitFlashMat.opacity = this.hitFlash * 0.9;
+          if (this.hitFlash <= 0) this.hitFlashEl.setAttribute('visible', false);
+        }
 
         this.camEl.object3D.getWorldQuaternion(this.qCam);
         this.vCamDir.set(0, 0, -1).applyQuaternion(this.qCam);
@@ -972,6 +1011,9 @@
               this.removeBall(i);
               if (missedRegular) {
                 this.playSfx('miss');
+                this.pulseHaptics(1.0, 2000);
+                this.hitFlash = 1.0;
+                this.hitFlashEl.setAttribute('visible', true);
                 this.lives--;
                 this.updateHud();
                 if (this.lives <= 0) {
@@ -1043,6 +1085,8 @@
     <!-- Spiller, HUD og controller -->
     <a-entity id="rig" position="0 0 0">
       <a-camera id="player-cam" position="0 1.6 0" wasd-controls-enabled="false">
+        <a-entity id="hit-flash" position="0 0 -0.45" visible="false"></a-entity>
+
         <a-entity id="hud" visible="false">
           <a-plane position="-0.55 0.38 -1.51" width="0.44" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
           <a-text id="hud-score" value="Point: 0" position="-0.73 0.38 -1.5" align="left" color="#FFFFFF" width="1.6"></a-text>
