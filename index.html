@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="da">
 <head>
@@ -8,7 +7,14 @@
   <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
   <script>
     AFRAME.registerComponent('canvas-sign', {
-      schema: { w: { default: 0.6 }, h: { default: 0.28 }, d: { default: 0.06 }, bg: { default: '#263238' }, text: { default: '' }, size: { default: 42 } },
+      schema: {
+        w: { default: 0.6 },
+        h: { default: 0.28 },
+        d: { default: 0.06 },
+        bg: { default: '#263238' },
+        text: { default: '' },
+        size: { default: 42 }
+      },
       init: function () {
         const d = this.data;
         this.canvas = document.createElement('canvas');
@@ -18,10 +24,16 @@
         this.tex.colorSpace = THREE.SRGBColorSpace;
         const side = new THREE.MeshStandardMaterial({ color: d.bg, roughness: 0.6 });
         const front = new THREE.MeshBasicMaterial({ map: this.tex });
-        this.el.setObject3D('mesh', new THREE.Mesh(new THREE.BoxGeometry(d.w, d.h, d.d), [side, side, side, side, front, side]));
+        this.el.setObject3D(
+          'mesh',
+          new THREE.Mesh(new THREE.BoxGeometry(d.w, d.h, d.d), [side, side, side, side, front, side])
+        );
       },
       update: function () {
-        const d = this.data, c = this.canvas, ctx = c.getContext('2d');
+        if (!this.canvas) return;
+        const d = this.data;
+        const c = this.canvas;
+        const ctx = c.getContext('2d');
         ctx.fillStyle = d.bg;
         ctx.fillRect(0, 0, c.width, c.height);
         ctx.strokeStyle = '#FFFFFF';
@@ -58,18 +70,55 @@
         this.nextSpawn = 0.8;
         this.menuCooldown = 0;
         this.helpCooldown = 0;
+        this.mp3Cooldown = 0;
+        this.volCooldown = 0;
+
+        this.highscore = parseInt(localStorage.getItem('picoSwordHighscore') || '0', 10) || 0;
+        this.musicVol = 0.5;
+        this.sfxVol = 0.5;
+        this.audioCtx = null;
+        this.playlist = [];
+        this.trackIdx = 0;
+        this.bgm = new Audio();
+        this.bgm.volume = this.musicVol;
+        this.bgm.addEventListener('ended', () => {
+          if (!this.playlist.length || this.state !== 'playing') return;
+          this.trackIdx = (this.trackIdx + 1) % this.playlist.length;
+          this.bgm.src = this.playlist[this.trackIdx];
+          this.bgm.play().catch(() => {});
+        });
+
         this.colors = ['#FF5252', '#FF9800', '#FFEB3B', '#E040FB', '#00E676', '#2979FF', '#FF4081'];
+
         this.camEl = document.getElementById('player-cam');
         this.pivotEl = document.getElementById('controller-pivot');
         this.ctrlEl = document.getElementById('controller');
         this.swordEl = document.getElementById('sword');
         this.menuEl = document.getElementById('menu');
         this.infoEl = document.getElementById('sign-info');
+        this.startEl = document.getElementById('sign-start');
+        this.mp3El = document.getElementById('sign-mp3');
+        this.musLblEl = document.getElementById('sign-mus-lbl');
+        this.sfxLblEl = document.getElementById('sign-sfx-lbl');
         this.helpPanelEl = document.getElementById('help-panel');
         this.arrowEl = document.getElementById('hud-arrow');
         this.hudScoreEl = document.getElementById('hud-score');
         this.hudLevelEl = document.getElementById('hud-level');
         this.hudLivesEl = document.getElementById('hud-lives');
+        this.mp3InputEl = document.getElementById('mp3-input');
+
+        this.startEl.setAttribute('canvas-sign', 'text', 'Start|Highscore: ' + this.highscore);
+        this.mp3InputEl.addEventListener('change', (e) => {
+          this.playlist.forEach(u => URL.revokeObjectURL(u));
+          this.playlist = Array.from(e.target.files || []).map(f => URL.createObjectURL(f));
+          this.trackIdx = 0;
+          if (this.playlist.length) {
+            this.bgm.src = this.playlist[0];
+            this.bgm.volume = this.musicVol;
+            this.mp3El.setAttribute('canvas-sign', 'text', 'MP3 valgt (' + this.playlist.length + ' nr.)');
+          }
+        });
+
         this.ballGeo = new THREE.SphereGeometry(1, 20, 16);
         this.shardGeo = new THREE.TetrahedronGeometry(0.06, 0);
         this.pacShellGeo = new THREE.SphereGeometry(1, 20, 16, Math.PI * 0.5 + 0.45, Math.PI * 2 - 0.9);
@@ -77,140 +126,329 @@
         this.pacEyeGeo = new THREE.SphereGeometry(0.13, 10, 8);
         this.pacYellowMat = new THREE.MeshStandardMaterial({ color: '#FFEA00', roughness: 0.3, side: THREE.DoubleSide });
         this.pacBlackMat = new THREE.MeshBasicMaterial({ color: '#111111' });
+
         this.qCam = new THREE.Quaternion();
         this.vCamDir = new THREE.Vector3();
-        this.vA = new THREE.Vector3(); this.vB = new THREE.Vector3();
-        this.vAB = new THREE.Vector3(); this.vAP = new THREE.Vector3(); this.vClosest = new THREE.Vector3();
+        this.vA = new THREE.Vector3();
+        this.vB = new THREE.Vector3();
+        this.vAB = new THREE.Vector3();
+        this.vAP = new THREE.Vector3();
+        this.vClosest = new THREE.Vector3();
       },
+
       updateHud: function () {
         this.hudScoreEl.setAttribute('value', 'Point: ' + this.score);
         this.hudLevelEl.setAttribute('value', 'Level: ' + this.level);
         this.hudLivesEl.setAttribute('value', 'Liv: ' + this.lives);
       },
+
       removeBall: function (i) {
         const b = this.balls[i];
         this.el.object3D.remove(b.mesh);
         if (b.mat) b.mat.dispose();
         this.balls.splice(i, 1);
       },
+
       startGame: function () {
         while (this.balls.length) this.removeBall(this.balls.length - 1);
-        this.score = 0; this.lives = 3; this.level = 1; this.gameTime = 0;
-        this.attackDeg = 0; this.pendingDeg = null; this.arrowTargetDeg = null;
+        this.score = 0;
+        this.lives = 3;
+        this.level = 1;
+        this.gameTime = 0;
+        this.attackDeg = 0;
+        this.pendingDeg = null;
+        this.arrowTargetDeg = null;
         this.dirTimer = 30 + Math.random() * 15;
-        this.pacmanSpawnedInLevel = false; this.nextPacmanTime = 60 + Math.random() * 180;
-        this.spawnTimer = 0; this.nextSpawn = 0.8;
+        this.pacmanSpawnedInLevel = false;
+        this.nextPacmanTime = 60 + Math.random() * 180;
+        this.spawnTimer = 0;
+        this.nextSpawn = 0.8;
         this.state = 'playing';
         this.updateHud();
         this.menuEl.setAttribute('visible', false);
         this.helpPanelEl.setAttribute('visible', false);
         this.arrowEl.setAttribute('visible', false);
+        this.ensureAudio();
+        if (this.playlist.length) {
+          if (!this.bgm.src) this.bgm.src = this.playlist[this.trackIdx];
+          this.bgm.volume = this.musicVol;
+          this.bgm.play().catch(() => {});
+        }
       },
+
       gameOver: function () {
         while (this.balls.length) this.removeBall(this.balls.length - 1);
-        this.state = 'menu'; this.menuCooldown = 0.8; this.pendingDeg = null;
-        this.arrowTargetDeg = 0; this.arrowEl.setAttribute('visible', true);
+        this.bgm.pause();
+        if (this.score > this.highscore) {
+          this.highscore = this.score;
+          localStorage.setItem('picoSwordHighscore', String(this.highscore));
+        }
+        this.startEl.setAttribute('canvas-sign', 'text', 'Start|Highscore: ' + this.highscore);
+        this.state = 'menu';
+        this.menuCooldown = 0.8;
+        this.pendingDeg = null;
+        this.arrowTargetDeg = 0;
+        this.arrowEl.setAttribute('visible', true);
         this.infoEl.setAttribute('canvas-sign', 'text', 'Game Over! Point: ' + this.score + '|Hug i skiltene for at starte eller få hjælp');
         this.menuEl.setAttribute('visible', true);
       },
+
       makePacmanMesh: function () {
         const g = new THREE.Group();
         const shell = new THREE.Mesh(this.pacShellGeo, this.pacYellowMat);
         shell.rotation.z = Math.PI / 2;
         g.add(shell, new THREE.Mesh(this.pacInnerGeo, this.pacBlackMat));
-        const eL = new THREE.Mesh(this.pacEyeGeo, this.pacBlackMat); eL.position.set(-0.36, 0.58, 0.68);
-        const eR = new THREE.Mesh(this.pacEyeGeo, this.pacBlackMat); eR.position.set(0.36, 0.58, 0.68);
+        const eL = new THREE.Mesh(this.pacEyeGeo, this.pacBlackMat);
+        eL.position.set(-0.36, 0.58, 0.68);
+        const eR = new THREE.Mesh(this.pacEyeGeo, this.pacBlackMat);
+        eR.position.set(0.36, 0.58, 0.68);
         g.add(eL, eR);
         return g;
       },
+
       spawnBall: function () {
         const mult = Math.pow(1.2, this.level - 1);
         const isPacman = !this.pacmanSpawnedInLevel && this.gameTime >= this.nextPacmanTime;
         if (isPacman) this.pacmanSpawnedInLevel = true;
+
         const radius = isPacman ? 0.27 : (0.16 + Math.random() * 0.22);
         const points = radius < 0.233 ? 30 : (radius < 0.307 ? 20 : 10);
         const color = isPacman ? '#FFEA00' : this.colors[Math.floor(Math.random() * this.colors.length)];
         const mat = isPacman ? null : new THREE.MeshStandardMaterial({ color: color, roughness: 0.35, metalness: 0.1 });
         const mesh = isPacman ? this.makePacmanMesh() : new THREE.Mesh(this.ballGeo, mat);
         mesh.scale.setScalar(radius);
+
         const rad = this.attackDeg * Math.PI / 180;
-        const dirX = Math.sin(rad), dirZ = -Math.cos(rad), rightX = Math.cos(rad), rightZ = Math.sin(rad);
-        const dist0 = 12 + Math.random() * 6, lat0 = (Math.random() - 0.5) * 6;
-        const x0 = dirX * dist0 + rightX * lat0, z0 = dirZ * dist0 + rightZ * lat0, y0 = radius + 0.5 + Math.random() * 2.0;
+        const dirX = Math.sin(rad);
+        const dirZ = -Math.cos(rad);
+        const rightX = Math.cos(rad);
+        const rightZ = Math.sin(rad);
+        const dist0 = 12 + Math.random() * 6;
+        const lat0 = (Math.random() - 0.5) * 6;
+        const x0 = dirX * dist0 + rightX * lat0;
+        const z0 = dirZ * dist0 + rightZ * lat0;
+        const y0 = radius + 0.5 + Math.random() * 2.0;
         mesh.position.set(x0, y0, z0);
         if (isPacman) mesh.rotation.y = Math.atan2(-x0, -z0);
+
         const dist = Math.hypot(x0, z0);
         const speed = (1.05 + Math.random() * 1.2) * mult;
+
         this.el.object3D.add(mesh);
-        this.balls.push({ mesh, mat, color, radius, points, isPacman, dirX, dirZ, vx: (-x0 / dist) * speed, vy: 1.0 + Math.random() * 2.5, vz: (-z0 / dist) * speed, bounceVy: 4.2 + Math.random() * 2.8 });
+        this.balls.push({
+          mesh, mat, color, radius, points, isPacman, dirX, dirZ,
+          vx: (-x0 / dist) * speed,
+          vy: 1.0 + Math.random() * 2.5,
+          vz: (-z0 / dist) * speed,
+          bounceVy: 4.2 + Math.random() * 2.8
+        });
       },
+
       spawnBurst: function (pos, color, radius) {
-        const mat = new THREE.MeshBasicMaterial({ color: color }), shards = [], baseScale = Math.max(0.7, radius * 3.2);
+        const mat = new THREE.MeshBasicMaterial({ color: color });
+        const shards = [];
+        const baseScale = Math.max(0.7, radius * 3.2);
         for (let i = 0; i < 16; i++) {
           const mesh = new THREE.Mesh(this.shardGeo, mat);
-          mesh.position.copy(pos); mesh.scale.setScalar(baseScale); this.el.object3D.add(mesh);
-          const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1), spd = 2.0 + Math.random() * 4.5;
-          shards.push({ mesh, vx: Math.sin(ph) * Math.cos(th) * spd, vy: Math.abs(Math.cos(ph)) * spd + 1.5, vz: Math.sin(ph) * Math.sin(th) * spd, rx: (Math.random() - 0.5) * 14, ry: (Math.random() - 0.5) * 14, rz: (Math.random() - 0.5) * 14 });
+          mesh.position.copy(pos);
+          mesh.scale.setScalar(baseScale);
+          this.el.object3D.add(mesh);
+          const th = Math.random() * Math.PI * 2;
+          const ph = Math.acos(2 * Math.random() - 1);
+          const spd = 2.0 + Math.random() * 4.5;
+          shards.push({
+            mesh,
+            vx: Math.sin(ph) * Math.cos(th) * spd,
+            vy: Math.abs(Math.cos(ph)) * spd + 1.5,
+            vz: Math.sin(ph) * Math.sin(th) * spd,
+            rx: (Math.random() - 0.5) * 14,
+            ry: (Math.random() - 0.5) * 14,
+            rz: (Math.random() - 0.5) * 14
+          });
         }
         this.bursts.push({ shards, mat, age: 0, life: 0.55, baseScale });
       },
+
       pulseHaptics: function () {
         try {
           const tc = this.ctrlEl.components['tracked-controls-webxr'];
           const gp = tc && tc.controller && tc.controller.gamepad;
-          if (gp && gp.hapticActuators && gp.hapticActuators[0]) gp.hapticActuators[0].pulse(0.6, 50);
+          if (gp && gp.hapticActuators && gp.hapticActuators[0]) {
+            gp.hapticActuators[0].pulse(0.6, 50);
+          }
         } catch (e) {}
       },
+
+      ensureAudio: function () {
+        if (!this.audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.audioCtx = new AC();
+        }
+        if (this.audioCtx && this.audioCtx.state === 'suspended') {
+          this.audioCtx.resume().catch(() => {});
+        }
+        return this.audioCtx;
+      },
+
+      playSfx: function (type) {
+        if (this.sfxVol <= 0) return;
+        const ctx = this.ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const v = this.sfxVol;
+
+        if (type === 'hit') {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'sawtooth';
+          o.frequency.setValueAtTime(900, now);
+          o.frequency.exponentialRampToValueAtTime(180, now + 0.11);
+          g.gain.setValueAtTime(0.25 * v, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(now);
+          o.stop(now + 0.13);
+        } else if (type === 'powerup') {
+          [523, 659, 1047].forEach((freq, idx) => {
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            const t0 = now + idx * 0.08;
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(freq, t0);
+            g.gain.setValueAtTime(0.28 * v, t0);
+            g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+            o.connect(g);
+            g.connect(ctx.destination);
+            o.start(t0);
+            o.stop(t0 + 0.15);
+          });
+        } else if (type === 'miss') {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'sawtooth';
+          o.frequency.setValueAtTime(135, now);
+          o.frequency.linearRampToValueAtTime(65, now + 0.28);
+          g.gain.setValueAtTime(0.32 * v, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(now);
+          o.stop(now + 0.30);
+        }
+      },
+
+      adjustVol: function (kind, delta, pos) {
+        this.volCooldown = 0.35;
+        if (kind === 'music') {
+          this.musicVol = Math.max(0, Math.min(1, Math.round((this.musicVol + delta) * 10) / 10));
+          this.bgm.volume = this.musicVol;
+          this.musLblEl.setAttribute('canvas-sign', 'text', 'Musik|' + Math.round(this.musicVol * 100) + ' %');
+          this.spawnBurst(pos, '#AB47BC', 0.14);
+        } else {
+          this.sfxVol = Math.max(0, Math.min(1, Math.round((this.sfxVol + delta) * 10) / 10));
+          this.sfxLblEl.setAttribute('canvas-sign', 'text', 'Lyd|' + Math.round(this.sfxVol * 100) + ' %');
+          this.playSfx('hit');
+          this.spawnBurst(pos, '#26A69A', 0.14);
+        }
+        this.pulseHaptics();
+      },
+
       hitBox: function (cx, cy, cz, hw, hh, hd) {
         let tmin = 0, tmax = 1;
-        const a = [this.vA.x, this.vA.y, this.vA.z], d = [this.vAB.x, this.vAB.y, this.vAB.z];
-        const mn = [cx - hw, cy - hh, cz - hd], mx = [cx + hw, cy + hh, cz + hd];
+        const a = [this.vA.x, this.vA.y, this.vA.z];
+        const d = [this.vAB.x, this.vAB.y, this.vAB.z];
+        const mn = [cx - hw, cy - hh, cz - hd];
+        const mx = [cx + hw, cy + hh, cz + hd];
         for (let i = 0; i < 3; i++) {
-          if (Math.abs(d[i]) < 1e-6) { if (a[i] < mn[i] || a[i] > mx[i]) return false; }
-          else {
-            let t1 = (mn[i] - a[i]) / d[i], t2 = (mx[i] - a[i]) / d[i];
+          if (Math.abs(d[i]) < 1e-6) {
+            if (a[i] < mn[i] || a[i] > mx[i]) return false;
+          } else {
+            let t1 = (mn[i] - a[i]) / d[i];
+            let t2 = (mx[i] - a[i]) / d[i];
             if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-            tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+            tmin = Math.max(tmin, t1);
+            tmax = Math.min(tmax, t2);
             if (tmin > tmax) return false;
           }
         }
         return true;
       },
+
       tick: function (time, delta) {
         const dt = Math.min(delta / 1000, 0.05);
         if (dt <= 0) return;
+
         this.camEl.object3D.getWorldQuaternion(this.qCam);
         this.vCamDir.set(0, 0, -1).applyQuaternion(this.qCam);
         const cLen = Math.hypot(this.vCamDir.x, this.vCamDir.z) || 1;
-        const cx = this.vCamDir.x / cLen, cz = this.vCamDir.z / cLen;
-        if (this.ctrlEl.object3D.position.lengthSq() < 0.0001) this.pivotEl.object3D.position.set(-cz * 0.25 + cx * 0.35, 1.15, cx * 0.25 + cz * 0.35);
-        else this.pivotEl.object3D.position.set(0, 0, 0);
+        const cx = this.vCamDir.x / cLen;
+        const cz = this.vCamDir.z / cLen;
+
+        if (this.ctrlEl.object3D.position.lengthSq() < 0.0001) {
+          this.pivotEl.object3D.position.set(-cz * 0.25 + cx * 0.35, 1.15, cx * 0.25 + cz * 0.35);
+        } else {
+          this.pivotEl.object3D.position.set(0, 0, 0);
+        }
+
         if (this.arrowTargetDeg !== null) {
-          const rad = this.arrowTargetDeg * Math.PI / 180, tx = Math.sin(rad), tz = -Math.cos(rad);
-          if (cx * tx + cz * tz >= 0.906) { this.arrowTargetDeg = null; this.arrowEl.setAttribute('visible', false); }
-          else {
+          const rad = this.arrowTargetDeg * Math.PI / 180;
+          const tx = Math.sin(rad);
+          const tz = -Math.cos(rad);
+          if (cx * tx + cz * tz >= 0.906) {
+            this.arrowTargetDeg = null;
+            this.arrowEl.setAttribute('visible', false);
+          } else {
             this.arrowEl.object3D.rotation.z = (-cz * tx + cx * tz) >= 0 ? 0 : Math.PI;
             this.arrowEl.object3D.scale.setScalar(1 + 0.12 * Math.sin(time * 0.01));
           }
         }
+
         const swordObj = this.swordEl.object3D;
         swordObj.updateWorldMatrix(true, false);
-        this.vA.set(0, 0.15, 0); this.vB.set(0, 1.45, 0);
-        swordObj.localToWorld(this.vA); swordObj.localToWorld(this.vB);
+        this.vA.set(0, 0.15, 0);
+        this.vB.set(0, 1.45, 0);
+        swordObj.localToWorld(this.vA);
+        swordObj.localToWorld(this.vB);
         this.vAB.subVectors(this.vB, this.vA);
         const abLenSq = this.vAB.lengthSq();
+
         if (this.menuCooldown > 0) this.menuCooldown -= dt;
         if (this.helpCooldown > 0) this.helpCooldown -= dt;
+        if (this.mp3Cooldown > 0) this.mp3Cooldown -= dt;
+        if (this.volCooldown > 0) this.volCooldown -= dt;
+
         if (this.state === 'menu' && this.menuCooldown <= 0) {
-          if (this.hitBox(-0.42, 1.42, -1.25, 0.32, 0.17, 0.07)) {
-            this.spawnBurst(new THREE.Vector3(-0.42, 1.42, -1.25), '#43A047', 0.25);
-            this.pulseHaptics(); this.startGame();
-          } else if (this.helpCooldown <= 0 && this.hitBox(0.42, 1.42, -1.25, 0.32, 0.17, 0.07)) {
+          if (this.hitBox(-0.42, 1.56, -1.25, 0.35, 0.18, 0.07)) {
+            this.spawnBurst(new THREE.Vector3(-0.42, 1.56, -1.25), '#43A047', 0.25);
+            this.pulseHaptics();
+            this.playSfx('hit');
+            this.startGame();
+          } else if (this.helpCooldown <= 0 && this.hitBox(0.42, 1.56, -1.25, 0.32, 0.18, 0.07)) {
             this.helpCooldown = 0.6;
-            this.spawnBurst(new THREE.Vector3(0.42, 1.42, -1.25), '#1E88E5', 0.22);
-            this.pulseHaptics(); this.helpPanelEl.setAttribute('visible', !this.helpPanelEl.getAttribute('visible'));
+            this.spawnBurst(new THREE.Vector3(0.42, 1.56, -1.25), '#1E88E5', 0.22);
+            this.pulseHaptics();
+            this.playSfx('hit');
+            this.helpPanelEl.setAttribute('visible', !this.helpPanelEl.getAttribute('visible'));
+          } else if (this.mp3Cooldown <= 0 && this.hitBox(0, 1.22, -1.25, 0.47, 0.15, 0.07)) {
+            this.mp3Cooldown = 1.0;
+            this.spawnBurst(new THREE.Vector3(0, 1.22, -1.25), '#8E24AA', 0.20);
+            this.pulseHaptics();
+            this.playSfx('hit');
+            this.mp3InputEl.click();
+          } else if (this.volCooldown <= 0) {
+            if (this.hitBox(-0.74, 0.90, -1.25, 0.12, 0.13, 0.07)) {
+              this.adjustVol('music', -0.1, new THREE.Vector3(-0.74, 0.90, -1.25));
+            } else if (this.hitBox(-0.16, 0.90, -1.25, 0.12, 0.13, 0.07)) {
+              this.adjustVol('music', 0.1, new THREE.Vector3(-0.16, 0.90, -1.25));
+            } else if (this.hitBox(0.16, 0.90, -1.25, 0.12, 0.13, 0.07)) {
+              this.adjustVol('sfx', -0.1, new THREE.Vector3(0.16, 0.90, -1.25));
+            } else if (this.hitBox(0.74, 0.90, -1.25, 0.12, 0.13, 0.07)) {
+              this.adjustVol('sfx', 0.1, new THREE.Vector3(0.74, 0.90, -1.25));
+            }
           }
         }
+
         if (this.state === 'playing') {
           this.gameTime += dt;
           const newLevel = Math.floor(this.gameTime / 300) + 1;
@@ -220,6 +458,7 @@
             this.nextPacmanTime = (this.level - 1) * 300 + 60 + Math.random() * 180;
             this.updateHud();
           }
+
           this.dirTimer -= dt;
           if (this.dirTimer <= 3 && this.pendingDeg === null) {
             const opts = [0, 90, 180, 270].filter(d => d !== this.attackDeg);
@@ -232,66 +471,141 @@
             this.pendingDeg = null;
             this.dirTimer = 30 + Math.random() * 15;
           }
+
           const mult = Math.pow(1.2, this.level - 1);
           this.spawnTimer += dt;
-          if (this.spawnTimer >= this.nextSpawn) { this.spawnTimer = 0; this.nextSpawn = (0.7 + Math.random() * 0.9) / mult; this.spawnBall(); }
+          if (this.spawnTimer >= this.nextSpawn) {
+            this.spawnTimer = 0;
+            this.nextSpawn = (0.7 + Math.random() * 0.9) / mult;
+            this.spawnBall();
+          }
+
           for (let i = this.balls.length - 1; i >= 0; i--) {
-            const b = this.balls[i], p = b.mesh.position;
-            b.vy -= 9.8 * dt; p.x += b.vx * dt; p.y += b.vy * dt; p.z += b.vz * dt;
-            if (p.y <= b.radius) { p.y = b.radius; b.vy = b.bounceVy; }
+            const b = this.balls[i];
+            const p = b.mesh.position;
+
+            b.vy -= 9.8 * dt;
+            p.x += b.vx * dt;
+            p.y += b.vy * dt;
+            p.z += b.vz * dt;
+
+            if (p.y <= b.radius) {
+              p.y = b.radius;
+              b.vy = b.bounceVy;
+            }
+
             this.vAP.subVectors(p, this.vA);
             const t = abLenSq > 0 ? Math.max(0, Math.min(1, this.vAP.dot(this.vAB) / abLenSq)) : 0;
             this.vClosest.copy(this.vA).addScaledVector(this.vAB, t);
             const hitR = b.radius + 0.06;
+
             if (this.vClosest.distanceToSquared(p) <= hitR * hitR) {
-              this.spawnBurst(p, b.color, b.radius); this.pulseHaptics();
-              if (b.isPacman) { if (this.lives < 5) this.lives++; } else { this.score += b.points; }
-              this.updateHud(); this.removeBall(i); continue;
+              this.spawnBurst(p, b.color, b.radius);
+              this.pulseHaptics();
+              this.playSfx(b.isPacman ? 'powerup' : 'hit');
+              if (b.isPacman) {
+                if (this.lives < 5) this.lives++;
+              } else {
+                this.score += b.points;
+              }
+              this.updateHud();
+              this.removeBall(i);
+              continue;
             }
+
             if (p.x * b.dirX + p.z * b.dirZ < -1.5) {
               const missedRegular = !b.isPacman;
               this.removeBall(i);
-              if (missedRegular) { this.lives--; this.updateHud(); if (this.lives <= 0) { this.gameOver(); break; } }
+              if (missedRegular) {
+                this.playSfx('miss');
+                this.lives--;
+                this.updateHud();
+                if (this.lives <= 0) {
+                  this.gameOver();
+                  break;
+                }
+              }
             }
           }
         }
+
         for (let i = this.bursts.length - 1; i >= 0; i--) {
-          const burst = this.bursts[i]; burst.age += dt; const prog = burst.age / burst.life;
-          if (prog >= 1) { burst.shards.forEach(s => this.el.object3D.remove(s.mesh)); burst.mat.dispose(); this.bursts.splice(i, 1); continue; }
+          const burst = this.bursts[i];
+          burst.age += dt;
+          const prog = burst.age / burst.life;
+          if (prog >= 1) {
+            burst.shards.forEach(s => this.el.object3D.remove(s.mesh));
+            burst.mat.dispose();
+            this.bursts.splice(i, 1);
+            continue;
+          }
           const sc = burst.baseScale * (1 - prog);
-          burst.shards.forEach(s => { s.vy -= 9.8 * dt; s.mesh.position.x += s.vx * dt; s.mesh.position.y += s.vy * dt; s.mesh.position.z += s.vz * dt; s.mesh.rotation.x += s.rx * dt; s.mesh.rotation.y += s.ry * dt; s.mesh.rotation.z += s.rz * dt; s.mesh.scale.setScalar(sc); });
+          burst.shards.forEach(s => {
+            s.vy -= 9.8 * dt;
+            s.mesh.position.x += s.vx * dt;
+            s.mesh.position.y += s.vy * dt;
+            s.mesh.position.z += s.vz * dt;
+            s.mesh.rotation.x += s.rx * dt;
+            s.mesh.rotation.y += s.ry * dt;
+            s.mesh.rotation.z += s.rz * dt;
+            s.mesh.scale.setScalar(sc);
+          });
         }
       }
     });
   </script>
 </head>
 <body>
+  <input id="mp3-input" type="file" accept="audio/*" multiple style="display:none">
   <a-scene pico-sword-game renderer="antialias: true" vr-mode-ui="enabled: true">
+    <!-- Himmel og sol -->
     <a-sky color="#6EC6FF"></a-sky>
     <a-sphere position="18 28 -45" radius="4.5" material="shader: flat; color: #FFF176"></a-sphere>
     <a-sphere position="18 28 -45" radius="6.5" material="shader: flat; color: #FFEE58; opacity: 0.25; transparent: true"></a-sphere>
+
+    <!-- Lys -->
     <a-entity light="type: hemisphere; color: #B3E5FC; groundColor: #2E7D32; intensity: 0.8"></a-entity>
     <a-entity light="type: directional; color: #FFFDE7; intensity: 0.9" position="18 28 -45"></a-entity>
+
+    <!-- Grøn græsplæne -->
     <a-plane rotation="-90 0 0" width="120" height="120" color="#43A047" material="roughness: 1; metalness: 0"></a-plane>
+
+    <!-- Start-menu og 3D-skilte -->
     <a-entity id="menu">
-      <a-entity id="sign-info" position="0 1.92 -1.35" canvas-sign="w: 1.55; h: 0.26; d: 0.05; bg: #1A237E; size: 32; text: Hug i skiltene for at starte eller få hjælp"></a-entity>
-      <a-entity id="sign-start" position="-0.42 1.42 -1.25" canvas-sign="w: 0.56; h: 0.26; d: 0.06; bg: #2E7D32; size: 54; text: Start"></a-entity>
-      <a-entity id="sign-help" position="0.42 1.42 -1.25" canvas-sign="w: 0.56; h: 0.26; d: 0.06; bg: #1565C0; size: 54; text: Hjælp"></a-entity>
-      <a-entity id="help-panel" position="0 0.92 -1.35" visible="false" canvas-sign="w: 1.55; h: 0.54; d: 0.05; bg: #263238; size: 28; text: Spilleregler:|Hug bolde med lyssværdet – mis en bold = -1 liv|Små bolde: 30 pt | Mellem: 20 pt | Store: 10 pt|Tag gul Pacman-bold for +1 ekstraliv (maks 5)"></a-entity>
+      <a-entity id="sign-info" position="0 1.96 -1.35" canvas-sign="w: 1.55; h: 0.24; d: 0.05; bg: #1A237E; size: 32; text: Hug i skiltene for at starte eller få hjælp"></a-entity>
+      <a-entity id="sign-start" position="-0.42 1.56 -1.25" canvas-sign="w: 0.62; h: 0.28; d: 0.06; bg: #2E7D32; size: 32; text: Start|Highscore: 0"></a-entity>
+      <a-entity id="sign-help" position="0.42 1.56 -1.25" canvas-sign="w: 0.56; h: 0.28; d: 0.06; bg: #1565C0; size: 50; text: Hjælp"></a-entity>
+      <a-entity id="sign-mp3" position="0 1.22 -1.25" canvas-sign="w: 0.86; h: 0.22; d: 0.06; bg: #6A1B9A; size: 32; text: Vælg MP3-musik"></a-entity>
+
+      <a-entity id="sign-mus-minus" position="-0.74 0.90 -1.25" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #4A148C; size: 54; text: -"></a-entity>
+      <a-entity id="sign-mus-lbl" position="-0.45 0.90 -1.25" canvas-sign="w: 0.36; h: 0.18; d: 0.05; bg: #37474F; size: 28; text: Musik|50 %"></a-entity>
+      <a-entity id="sign-mus-plus" position="-0.16 0.90 -1.25" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #4A148C; size: 54; text: +"></a-entity>
+
+      <a-entity id="sign-sfx-minus" position="0.16 0.90 -1.25" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #00695C; size: 54; text: -"></a-entity>
+      <a-entity id="sign-sfx-lbl" position="0.45 0.90 -1.25" canvas-sign="w: 0.36; h: 0.18; d: 0.05; bg: #37474F; size: 28; text: Lyd|50 %"></a-entity>
+      <a-entity id="sign-sfx-plus" position="0.74 0.90 -1.25" canvas-sign="w: 0.16; h: 0.18; d: 0.06; bg: #00695C; size: 54; text: +"></a-entity>
+
+      <a-entity id="help-panel" position="0 2.40 -1.35" visible="false" canvas-sign="w: 1.55; h: 0.54; d: 0.05; bg: #263238; size: 28; text: Spilleregler:|Hug bolde med lyssværdet – mis en bold = -1 liv|Små bolde: 30 pt | Mellem: 20 pt | Store: 10 pt|Tag gul Pacman-bold for +1 ekstraliv (maks 5)"></a-entity>
     </a-entity>
+
+    <!-- Spiller, HUD og controller -->
     <a-entity id="rig" position="0 0 0">
       <a-camera id="player-cam" position="0 1.6 0" wasd-controls-enabled="false">
         <a-plane position="-0.55 0.38 -1.51" width="0.44" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
         <a-text id="hud-score" value="Point: 0" position="-0.73 0.38 -1.5" align="left" color="#FFFFFF" width="1.6"></a-text>
+
         <a-plane position="0 0.38 -1.51" width="0.42" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
         <a-text id="hud-level" value="Level: 1" position="0 0.38 -1.5" align="center" color="#FFFFFF" width="1.6"></a-text>
+
         <a-plane position="0.55 0.38 -1.51" width="0.36" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
         <a-text id="hud-lives" value="Liv: 3" position="0.69 0.38 -1.5" align="right" color="#FFFFFF" width="1.6"></a-text>
+
         <a-entity id="hud-arrow" position="0 0.05 -1.5" visible="false">
           <a-box position="-0.08 0 0" width="0.22" height="0.065" depth="0.04" material="shader: flat; color: #FFEA00"></a-box>
           <a-cone position="0.11 0 0" radius-bottom="0.095" radius-top="0" height="0.18" rotation="0 0 -90" material="shader: flat; color: #FF9100"></a-cone>
         </a-entity>
       </a-camera>
+
       <a-entity id="controller-pivot" position="0.25 1.15 -0.35">
         <a-entity id="controller" laser-controls="hand: right" tracked-controls="controller: 0">
           <a-entity id="sword" rotation="-90 0 0">
@@ -306,4 +620,3 @@
   </a-scene>
 </body>
 </html>
-```
