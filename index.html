@@ -59,34 +59,81 @@
           this.clouds.push({ mesh: g, angle, radius, y, spd });
         }
 
-        // 3. Fugleflokke med baskende vinger
+        // 3. Måger med to-leddede spidse vinger (basker + svæver)
         this.birds = [];
-        const wingLGeo = new THREE.BoxGeometry(0.44, 0.025, 0.14);
-        wingLGeo.translate(-0.22, 0, 0);
-        const wingRGeo = new THREE.BoxGeometry(0.44, 0.025, 0.14);
-        wingRGeo.translate(0.22, 0, 0);
-        const birdMat = new THREE.MeshBasicMaterial({ color: '#263238' });
+        const makeTriGeo = (verts) => {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+          geo.computeVertexNormals();
+          return geo;
+        };
+        const innerRGeo = makeTriGeo([
+          0, 0, 0.22,   0.58, 0, 0.14,   0.58, 0, -0.22,
+          0, 0, 0.22,   0.58, 0, -0.22,  0, 0, -0.18
+        ]);
+        const outerRGeo = makeTriGeo([
+          0, 0, 0.14,   0.68, 0, -0.34,  0, 0, -0.22
+        ]);
+        const innerLGeo = makeTriGeo([
+          0, 0, 0.22,  -0.58, 0, -0.22, -0.58, 0, 0.14,
+          0, 0, 0.22,   0, 0, -0.18,    -0.58, 0, -0.22
+        ]);
+        const outerLGeo = makeTriGeo([
+          0, 0, 0.14,   0, 0, -0.22,    -0.68, 0, -0.34
+        ]);
+        const tailGeo = makeTriGeo([
+          0, 0, -0.32,  -0.22, 0.02, -0.72,  0.22, 0.02, -0.72
+        ]);
+        const bodyGeo = new THREE.SphereGeometry(0.16, 10, 8);
+        bodyGeo.scale(0.85, 0.7, 2.5);
+        const beakGeo = new THREE.ConeGeometry(0.05, 0.22, 6);
+        beakGeo.rotateX(Math.PI / 2);
+
+        const gullWhite = new THREE.MeshStandardMaterial({ color: '#F5F5F5', roughness: 0.7, side: THREE.DoubleSide });
+        const gullTip = new THREE.MeshStandardMaterial({ color: '#37474F', roughness: 0.7, side: THREE.DoubleSide });
+        const beakMat = new THREE.MeshStandardMaterial({ color: '#FFB300', roughness: 0.5 });
+
         const flocks = [
-          { baseA: 0.4, baseR: 28, baseY: 14, dir: 1, spd: 0.11 },
-          { baseA: 3.5, baseR: 36, baseY: 18, dir: -1, spd: 0.09 }
+          { baseA: 0.4, baseR: 24, baseY: 12.5, dir: 1, spd: 0.12 },
+          { baseA: 3.5, baseR: 31, baseY: 16.0, dir: -1, spd: 0.10 }
         ];
         flocks.forEach(f => {
           for (let k = 0; k < 4; k++) {
-            const g = new THREE.Group();
-            const wingL = new THREE.Mesh(wingLGeo, birdMat);
-            const wingR = new THREE.Mesh(wingRGeo, birdMat);
-            g.add(wingL, wingR);
-            const scale = 0.9 + Math.random() * 0.35;
-            g.scale.setScalar(scale);
-            root.add(g);
+            const bird = new THREE.Group();
+            const body = new THREE.Mesh(bodyGeo, gullWhite);
+            const tail = new THREE.Mesh(tailGeo, gullWhite);
+            const beak = new THREE.Mesh(beakGeo, beakMat);
+            beak.position.set(0, 0, 0.46);
+
+            const innerR = new THREE.Group();
+            innerR.position.set(0.08, 0.03, 0.04);
+            innerR.add(new THREE.Mesh(innerRGeo, gullWhite));
+            const outerR = new THREE.Group();
+            outerR.position.set(0.58, 0, 0);
+            outerR.add(new THREE.Mesh(outerRGeo, gullTip));
+            innerR.add(outerR);
+
+            const innerL = new THREE.Group();
+            innerL.position.set(-0.08, 0.03, 0.04);
+            innerL.add(new THREE.Mesh(innerLGeo, gullWhite));
+            const outerL = new THREE.Group();
+            outerL.position.set(-0.58, 0, 0);
+            outerL.add(new THREE.Mesh(outerLGeo, gullTip));
+            innerL.add(outerL);
+
+            bird.add(body, tail, beak, innerR, innerL);
+            bird.scale.setScalar(0.8 + Math.random() * 0.25);
+            root.add(bird);
+
             this.birds.push({
-              mesh: g, wingL, wingR,
-              angle: f.baseA - k * 0.09 * f.dir,
-              radius: f.baseR + (k % 2 === 0 ? -1.4 : 1.4) * k * 0.5,
-              y: f.baseY + (Math.random() - 0.5) * 1.4,
+              mesh: bird, innerR, outerR, innerL, outerL,
+              angle: f.baseA - k * 0.11 * f.dir,
+              radius: f.baseR + (k % 2 === 0 ? -1.8 : 1.8) * (k * 0.5 + 0.4),
+              y: f.baseY + (Math.random() - 0.5) * 1.6,
               spd: f.spd * f.dir,
-              flapSpd: 6.5 + Math.random() * 2.0,
-              phase: Math.random() * Math.PI * 2
+              flapSpd: 7.5 + Math.random() * 1.8,
+              phase: Math.random() * Math.PI * 2,
+              glidePhase: Math.random() * Math.PI * 2
             });
           }
         });
@@ -153,16 +200,26 @@
         for (let i = 0; i < this.birds.length; i++) {
           const b = this.birds[i];
           b.angle += b.spd * dt;
+          const p = t * b.flapSpd + b.phase;
+          const env = Math.max(0, Math.min(1, (Math.sin(t * 0.55 + b.glidePhase) + 0.35) * 3));
+
+          const innerA = env * Math.sin(p) * 0.68 + (1 - env) * 0.18;
+          const outerA = env * Math.sin(p - 0.85) * 0.72 + (1 - env) * (-0.30);
+          b.innerR.rotation.z = innerA;
+          b.outerR.rotation.z = outerA;
+          b.innerL.rotation.z = -innerA;
+          b.outerL.rotation.z = -outerA;
+
           const x = Math.cos(b.angle) * b.radius;
           const z = Math.sin(b.angle) * b.radius;
-          const y = b.y + Math.sin(t * 1.4 + b.phase) * 0.45;
-          b.mesh.position.set(x, y, z);
+          const lift = -Math.cos(p) * 0.08 * env;
+          b.mesh.position.set(x, b.y + lift, z);
+
           const vx = -Math.sin(b.angle) * b.spd;
           const vz = Math.cos(b.angle) * b.spd;
+          b.mesh.rotation.order = 'YXZ';
           b.mesh.rotation.y = Math.atan2(vx, vz);
-          const flap = Math.sin(t * b.flapSpd + b.phase) * 0.55;
-          b.wingL.rotation.z = -flap;
-          b.wingR.rotation.z = flap;
+          b.mesh.rotation.z = 0.18 * Math.sign(b.spd);
         }
 
         for (let i = 0; i < this.balloons.length; i++) {
