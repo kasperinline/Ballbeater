@@ -120,6 +120,9 @@
         });
 
         this.ballGeo = new THREE.SphereGeometry(1, 20, 16);
+        this.shadowGeo = new THREE.CircleGeometry(1, 16);
+        this.shadowGeo.rotateX(-Math.PI / 2);
+        this.shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.32, depthWrite: false });
         this.shardGeo = new THREE.TetrahedronGeometry(0.06, 0);
         this.pacShellGeo = new THREE.SphereGeometry(1, 20, 16, Math.PI * 0.5 + 0.45, Math.PI * 2 - 0.9);
         this.pacInnerGeo = new THREE.SphereGeometry(0.95, 14, 12);
@@ -145,6 +148,7 @@
       removeBall: function (i) {
         const b = this.balls[i];
         this.el.object3D.remove(b.mesh);
+        this.el.object3D.remove(b.shadow);
         if (b.mat) b.mat.dispose();
         this.balls.splice(i, 1);
       },
@@ -233,10 +237,14 @@
 
         const dist = Math.hypot(x0, z0);
         const speed = (1.05 + Math.random() * 1.2) * mult;
-
+        const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+        shadow.position.set(x0, 0.015, z0);
+        shadow.scale.setScalar(radius);
+        this.el.object3D.add(shadow);
+        
         this.el.object3D.add(mesh);
         this.balls.push({
-          mesh, mat, color, radius, points, isPacman, dirX, dirZ,
+          mesh, shadow, mat, color, radius, points, isPacman, dirX, dirZ,
           vx: (-x0 / dist) * speed,
           vy: 1.0 + Math.random() * 2.5,
           vz: (-z0 / dist) * speed,
@@ -490,6 +498,8 @@
             p.z += b.vz * dt;
 
             if (p.y <= b.radius) {
+              b.shadow.position.set(p.x, 0.015, p.z);
+              b.shadow.scale.setScalar(b.radius * Math.max(0.35, 1 - (p.y - b.radius) * 0.18));
               p.y = b.radius;
               b.vy = b.bounceVy;
             }
