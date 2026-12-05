@@ -148,7 +148,7 @@
       removeBall: function (i) {
         const b = this.balls[i];
         this.el.object3D.remove(b.mesh);
-        this.el.object3D.remove(b.shadow);
+        if (b.shadow) this.el.object3D.remove(b.shadow);
         if (b.mat) b.mat.dispose();
         this.balls.splice(i, 1);
       },
@@ -237,11 +237,12 @@
 
         const dist = Math.hypot(x0, z0);
         const speed = (1.05 + Math.random() * 1.2) * mult;
+
         const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
         shadow.position.set(x0, 0.015, z0);
         shadow.scale.setScalar(radius);
         this.el.object3D.add(shadow);
-        
+
         this.el.object3D.add(mesh);
         this.balls.push({
           mesh, shadow, mat, color, radius, points, isPacman, dirX, dirZ,
@@ -498,10 +499,14 @@
             p.z += b.vz * dt;
 
             if (p.y <= b.radius) {
-              b.shadow.position.set(p.x, 0.015, p.z);
-              b.shadow.scale.setScalar(b.radius * Math.max(0.35, 1 - (p.y - b.radius) * 0.18));
               p.y = b.radius;
               b.vy = b.bounceVy;
+            }
+
+            if (b.shadow) {
+              const h = Math.max(0, p.y - b.radius);
+              b.shadow.position.set(p.x, 0.015, p.z);
+              b.shadow.scale.setScalar(b.radius * Math.max(0.25, 1.2 - h * 0.45));
             }
 
             this.vAP.subVectors(p, this.vA);
