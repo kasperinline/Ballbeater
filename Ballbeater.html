@@ -1,0 +1,230 @@
+```html
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebXR Sword Game - Pico G3</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <script>
+    AFRAME.registerComponent('pico-sword-game', {
+      init: function () {
+        this.balls = [];
+        this.bursts = [];
+        this.spawnTimer = 0;
+        this.nextSpawn = 0.8;
+        this.colors = ['#FF5252', '#FF9800', '#FFEB3B', '#E040FB', '#00E676', '#2979FF', '#FF4081'];
+
+        this.pivotEl = document.getElementById('controller-pivot');
+        this.ctrlEl = document.getElementById('controller');
+        this.swordEl = document.getElementById('sword');
+
+        this.ballGeo = new THREE.SphereGeometry(1, 20, 16);
+        this.shardGeo = new THREE.TetrahedronGeometry(0.06, 0);
+
+        this.vA = new THREE.Vector3();
+        this.vB = new THREE.Vector3();
+        this.vAB = new THREE.Vector3();
+        this.vAP = new THREE.Vector3();
+        this.vClosest = new THREE.Vector3();
+      },
+
+      spawnBall: function () {
+        const radius = 0.16 + Math.random() * 0.22;
+        const color = this.colors[Math.floor(Math.random() * this.colors.length)];
+        const mat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.35, metalness: 0.1 });
+        const mesh = new THREE.Mesh(this.ballGeo, mat);
+        mesh.scale.setScalar(radius);
+
+        const x0 = (Math.random() - 0.5) * 6;
+        const z0 = -(12 + Math.random() * 6);
+        const y0 = radius + 0.5 + Math.random() * 2.0;
+        mesh.position.set(x0, y0, z0);
+
+        const xTarget = (Math.random() - 0.5) * 1.5;
+        const zTarget = -0.8;
+        const dx = xTarget - x0;
+        const dz = zTarget - z0;
+        const dist = Math.hypot(dx, dz);
+        const speed = 3.5 + Math.random() * 4.0;
+
+        this.el.object3D.add(mesh);
+        this.balls.push({
+          mesh: mesh,
+          mat: mat,
+          color: color,
+          radius: radius,
+          vx: (dx / dist) * speed,
+          vy: 1.0 + Math.random() * 2.5,
+          vz: (dz / dist) * speed,
+          bounceVy: 4.2 + Math.random() * 2.8
+        });
+      },
+
+      spawnBurst: function (pos, color, radius) {
+        const mat = new THREE.MeshBasicMaterial({ color: color });
+        const shards = [];
+        const baseScale = Math.max(0.7, radius * 3.2);
+
+        for (let i = 0; i < 16; i++) {
+          const mesh = new THREE.Mesh(this.shardGeo, mat);
+          mesh.position.copy(pos);
+          mesh.scale.setScalar(baseScale);
+          this.el.object3D.add(mesh);
+
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          const spd = 2.0 + Math.random() * 4.5;
+
+          shards.push({
+            mesh: mesh,
+            vx: Math.sin(phi) * Math.cos(theta) * spd,
+            vy: Math.abs(Math.cos(phi)) * spd + 1.5,
+            vz: Math.sin(phi) * Math.sin(theta) * spd,
+            rx: (Math.random() - 0.5) * 14,
+            ry: (Math.random() - 0.5) * 14,
+            rz: (Math.random() - 0.5) * 14
+          });
+        }
+
+        this.bursts.push({ shards: shards, mat: mat, age: 0, life: 0.55, baseScale: baseScale });
+      },
+
+      pulseHaptics: function () {
+        try {
+          const tc = this.ctrlEl.components['tracked-controls-webxr'];
+          const gp = tc && tc.controller && tc.controller.gamepad;
+          if (gp && gp.hapticActuators && gp.hapticActuators[0]) {
+            gp.hapticActuators[0].pulse(0.6, 50);
+          }
+        } catch (e) {}
+      },
+
+      tick: function (time, delta) {
+        const dt = Math.min(delta / 1000, 0.05);
+        if (dt <= 0) return;
+
+        // 3DoF fallback position when runtime provides orientation only
+        if (this.ctrlEl.object3D.position.lengthSq() < 0.0001) {
+          this.pivotEl.object3D.position.set(0.25, 1.15, -0.35);
+        } else {
+          this.pivotEl.object3D.position.set(0, 0, 0);
+        }
+
+        this.spawnTimer += dt;
+        if (this.spawnTimer >= this.nextSpawn) {
+          this.spawnTimer = 0;
+          this.nextSpawn = 0.7 + Math.random() * 0.9;
+          this.spawnBall();
+        }
+
+        const swordObj = this.swordEl.object3D;
+        swordObj.updateWorldMatrix(true, false);
+        this.vA.set(0, 0.15, 0);
+        this.vB.set(0, 1.45, 0);
+        swordObj.localToWorld(this.vA);
+        swordObj.localToWorld(this.vB);
+        this.vAB.subVectors(this.vB, this.vA);
+        const abLenSq = this.vAB.lengthSq();
+
+        for (let i = this.balls.length - 1; i >= 0; i--) {
+          const b = this.balls[i];
+          const p = b.mesh.position;
+
+          b.vy -= 9.8 * dt;
+          p.x += b.vx * dt;
+          p.y += b.vy * dt;
+          p.z += b.vz * dt;
+
+          if (p.y <= b.radius) {
+            p.y = b.radius;
+            b.vy = b.bounceVy;
+          }
+
+          // Segment-to-sphere collision check
+          this.vAP.subVectors(p, this.vA);
+          const t = abLenSq > 0 ? Math.max(0, Math.min(1, this.vAP.dot(this.vAB) / abLenSq)) : 0;
+          this.vClosest.copy(this.vA).addScaledVector(this.vAB, t);
+          const hitRadius = b.radius + 0.06;
+
+          if (this.vClosest.distanceToSquared(p) <= hitRadius * hitRadius) {
+            this.spawnBurst(p, b.color, b.radius);
+            this.pulseHaptics();
+            this.el.object3D.remove(b.mesh);
+            b.mat.dispose();
+            this.balls.splice(i, 1);
+            continue;
+          }
+
+          if (p.z > 2.5) {
+            this.el.object3D.remove(b.mesh);
+            b.mat.dispose();
+            this.balls.splice(i, 1);
+          }
+        }
+
+        for (let i = this.bursts.length - 1; i >= 0; i--) {
+          const burst = this.bursts[i];
+          burst.age += dt;
+          const progress = burst.age / burst.life;
+
+          if (progress >= 1) {
+            for (let j = 0; j < burst.shards.length; j++) {
+              this.el.object3D.remove(burst.shards[j].mesh);
+            }
+            burst.mat.dispose();
+            this.bursts.splice(i, 1);
+            continue;
+          }
+
+          const scale = burst.baseScale * (1 - progress);
+          for (let j = 0; j < burst.shards.length; j++) {
+            const s = burst.shards[j];
+            s.vy -= 9.8 * dt;
+            s.mesh.position.x += s.vx * dt;
+            s.mesh.position.y += s.vy * dt;
+            s.mesh.position.z += s.vz * dt;
+            s.mesh.rotation.x += s.rx * dt;
+            s.mesh.rotation.y += s.ry * dt;
+            s.mesh.rotation.z += s.rz * dt;
+            s.mesh.scale.setScalar(scale);
+          }
+        }
+      }
+    });
+  </script>
+</head>
+<body>
+  <a-scene pico-sword-game renderer="antialias: true" vr-mode-ui="enabled: true">
+    <!-- Himmel og sol -->
+    <a-sky color="#6EC6FF"></a-sky>
+    <a-sphere position="18 28 -45" radius="4.5" material="shader: flat; color: #FFF176"></a-sphere>
+    <a-sphere position="18 28 -45" radius="6.5" material="shader: flat; color: #FFEE58; opacity: 0.25; transparent: true"></a-sphere>
+
+    <!-- Lys -->
+    <a-entity light="type: hemisphere; color: #B3E5FC; groundColor: #2E7D32; intensity: 0.8"></a-entity>
+    <a-entity light="type: directional; color: #FFFDE7; intensity: 0.9" position="18 28 -45"></a-entity>
+
+    <!-- Grøn græsplæne -->
+    <a-plane rotation="-90 0 0" width="120" height="120" color="#43A047" material="roughness: 1; metalness: 0"></a-plane>
+
+    <!-- Spiller i midten -->
+    <a-entity id="rig" position="0 0 0">
+      <a-camera position="0 1.6 0" wasd-controls-enabled="false"></a-camera>
+
+      <!-- Pico G3 3DoF-controller med lysende sværd -->
+      <a-entity id="controller-pivot" position="0.25 1.15 -0.35">
+        <a-entity id="controller" tracked-controls="controller: 0; autoHide: false">
+          <a-entity id="sword" rotation="-90 0 0">
+            <a-cylinder position="0 0.04 0" radius="0.022" height="0.22" color="#263238" material="metalness: 0.7; roughness: 0.3"></a-cylinder>
+            <a-cylinder position="0 0.15 0" radius="0.048" height="0.025" color="#546E7A" material="metalness: 0.8; roughness: 0.2"></a-cylinder>
+            <a-cylinder position="0 0.80 0" radius="0.016" height="1.30" material="shader: flat; color: #FFFFFF"></a-cylinder>
+            <a-cylinder position="0 0.80 0" radius="0.036" height="1.32" material="shader: flat; color: #00E5FF; opacity: 0.45; transparent: true"></a-cylinder>
+          </a-entity>
+        </a-entity>
+      </a-entity>
+    </a-entity>
+  </a-scene>
+</body>
+</html>
+```
