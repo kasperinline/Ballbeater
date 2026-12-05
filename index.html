@@ -95,6 +95,7 @@
         this.ctrlEl = document.getElementById('controller');
         this.swordEl = document.getElementById('sword');
         this.menuEl = document.getElementById('menu');
+        this.hudEl = document.getElementById('hud');
         this.infoEl = document.getElementById('sign-info');
         this.startEl = document.getElementById('sign-start');
         this.mp3El = document.getElementById('sign-mp3');
@@ -171,6 +172,7 @@
         this.updateHud();
         this.menuEl.setAttribute('visible', false);
         this.helpPanelEl.setAttribute('visible', false);
+        this.hudEl.setAttribute('visible', true);
         this.arrowEl.setAttribute('visible', false);
         this.ensureAudio();
         if (this.playlist.length) {
@@ -192,6 +194,7 @@
         this.menuCooldown = 0.8;
         this.pendingDeg = null;
         this.arrowTargetDeg = 0;
+        this.hudEl.setAttribute('visible', false);
         this.arrowEl.setAttribute('visible', true);
         this.infoEl.setAttribute('canvas-sign', 'text', 'Game Over! Point: ' + this.score + '|Hug i skiltene for at starte eller få hjælp');
         this.menuEl.setAttribute('visible', true);
@@ -632,14 +635,16 @@
     <!-- Spiller, HUD og controller -->
     <a-entity id="rig" position="0 0 0">
       <a-camera id="player-cam" position="0 1.6 0" wasd-controls-enabled="false">
-        <a-plane position="-0.55 0.38 -1.51" width="0.44" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
-        <a-text id="hud-score" value="Point: 0" position="-0.73 0.38 -1.5" align="left" color="#FFFFFF" width="1.6"></a-text>
+        <a-entity id="hud" visible="false">
+          <a-plane position="-0.55 0.38 -1.51" width="0.44" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
+          <a-text id="hud-score" value="Point: 0" position="-0.73 0.38 -1.5" align="left" color="#FFFFFF" width="1.6"></a-text>
 
-        <a-plane position="0 0.38 -1.51" width="0.42" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
-        <a-text id="hud-level" value="Level: 1" position="0 0.38 -1.5" align="center" color="#FFFFFF" width="1.6"></a-text>
+          <a-plane position="0 0.38 -1.51" width="0.42" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
+          <a-text id="hud-level" value="Level: 1" position="0 0.38 -1.5" align="center" color="#FFFFFF" width="1.6"></a-text>
 
-        <a-plane position="0.55 0.38 -1.51" width="0.36" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
-        <a-text id="hud-lives" value="Liv: 3" position="0.69 0.38 -1.5" align="right" color="#FFFFFF" width="1.6"></a-text>
+          <a-plane position="0.55 0.38 -1.51" width="0.36" height="0.11" material="shader: flat; color: #000000; opacity: 0.45; transparent: true"></a-plane>
+          <a-text id="hud-lives" value="Liv: 3" position="0.69 0.38 -1.5" align="right" color="#FFFFFF" width="1.6"></a-text>
+        </a-entity>
 
         <a-entity id="hud-arrow" position="0 0.05 -1.5" visible="false">
           <a-box position="-0.08 0 0" width="0.22" height="0.065" depth="0.04" material="shader: flat; color: #FFEA00"></a-box>
