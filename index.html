@@ -45,7 +45,7 @@
         const dx = xTarget - x0;
         const dz = zTarget - z0;
         const dist = Math.hypot(dx, dz);
-        const speed = 3.5 + Math.random() * 4.0;
+        const speed = 2.1 + Math.random() * 2.4;
 
         this.el.object3D.add(mesh);
         this.balls.push({
@@ -213,7 +213,7 @@
 
       <!-- Pico G3 3DoF-controller med lysende sværd -->
       <a-entity id="controller-pivot" position="0.25 1.15 -0.35">
-        <a-entity id="controller" tracked-controls="controller: 0; autoHide: false">
+         <a-entity id="controller" laser-controls="hand: right" tracked-controls="controller: 0">
           <a-entity id="sword" rotation="-90 0 0">
             <a-cylinder position="0 0.04 0" radius="0.022" height="0.22" color="#263238" material="metalness: 0.7; roughness: 0.3"></a-cylinder>
             <a-cylinder position="0 0.15 0" radius="0.048" height="0.025" color="#546E7A" material="metalness: 0.8; roughness: 0.2"></a-cylinder>
