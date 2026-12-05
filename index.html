@@ -249,7 +249,8 @@
           vx: (-x0 / dist) * speed,
           vy: 1.0 + Math.random() * 2.5,
           vz: (-z0 / dist) * speed,
-          bounceVy: 4.2 + Math.random() * 2.8
+          bounceVy: 4.2 + Math.random() * 2.8,
+          squash: 0
         });
       },
 
@@ -299,12 +300,12 @@
         return this.audioCtx;
       },
 
-      playSfx: function (type) {
-        if (this.sfxVol <= 0) return;
+      playSfx: function (type, volScale) {
+        const v = this.sfxVol * (volScale === undefined ? 1 : volScale);
+        if (v <= 0.005) return;
         const ctx = this.ensureAudio();
         if (!ctx) return;
         const now = ctx.currentTime;
-        const v = this.sfxVol;
 
         if (type === 'hit') {
           const o = ctx.createOscillator();
@@ -318,6 +319,18 @@
           g.connect(ctx.destination);
           o.start(now);
           o.stop(now + 0.13);
+        } else if (type === 'bounce') {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(140, now);
+          o.frequency.exponentialRampToValueAtTime(250, now + 0.07);
+          g.gain.setValueAtTime(Math.max(0.002, 0.10 * v), now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(now);
+          o.stop(now + 0.09);
         } else if (type === 'powerup') {
           [523, 659, 1047].forEach((freq, idx) => {
             const o = ctx.createOscillator();
@@ -501,12 +514,25 @@
             if (p.y <= b.radius) {
               p.y = b.radius;
               b.vy = b.bounceVy;
+              b.squash = 1.0;
+              const dPlayer = Math.hypot(p.x, p.z);
+              if (dPlayer < 9) this.playSfx('bounce', 1 - dPlayer / 9);
+            }
+
+            let sxz = 1;
+            if (b.squash > 0) {
+              b.squash = Math.max(0, b.squash - dt * 4.2);
+              const sy = 1 + 0.38 * Math.sin(b.squash * Math.PI * 1.5) * b.squash;
+              sxz = 1 / Math.sqrt(sy);
+              b.mesh.scale.set(b.radius * sxz, b.radius * sy, b.radius * sxz);
+            } else {
+              b.mesh.scale.setScalar(b.radius);
             }
 
             if (b.shadow) {
               const h = Math.max(0, p.y - b.radius);
               b.shadow.position.set(p.x, 0.015, p.z);
-              b.shadow.scale.setScalar(b.radius * Math.max(0.25, 1.2 - h * 0.45));
+              b.shadow.scale.setScalar(b.radius * Math.max(0.25, 1.2 - h * 0.45) * sxz);
             }
 
             this.vAP.subVectors(p, this.vA);
